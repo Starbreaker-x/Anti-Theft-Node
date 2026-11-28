@@ -454,17 +454,15 @@ void FSM_Task(void *argument)
 	//Event data received from input task
 	Event_Data Received;
 
-	//timeout is 50ms
-	osStatus_t Qstatus = osMessageQueueGet(xFSMQueueHandle, &Received, NULL, 50);
 
 	uint32_t WTIME_START = 0;
 
   while(1){
 
 	  // Checking if we've received anything form the input task, in 50ms intervals
-	  //timeout is 50ms
-	  	osStatus_t Qstatus = osMessageQueueGet(xFSMQueueHandle, &Received, NULL, 50);
-
+	  //timeout is 0ms because of the toggling led logic
+	  	osStatus_t Qstatus = osMessageQueueGet(xFSMQueueHandle, &Received, NULL, 0);
+        OLED_Data OD;
 
 
 		  //FSM logic
@@ -485,11 +483,9 @@ void FSM_Task(void *argument)
     				  HAL_GPIO_WritePin(GPIOC,GPIO_PIN_0,GPIO_PIN_SET);// setting the warning LED high
 
     				  //OLED Data
-
-
-
-
-
+                      OD.countdown = 10;
+                      OD.state = WARNING;
+                      osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 				  }
 			  }
 			  break;
@@ -498,23 +494,37 @@ void FSM_Task(void *argument)
 
 		  case WARNING:
 
+
+			  //toggling LED logic
+
+			  //Alarm current ticks
+			  uint32_t warning_ct = osKernelGetTickCount();
+
+
+			  if((warning_ct - warning_tt) >= ALARM_TOGGLE){
+				  HAL_GPIO_TogglePin(GPIOC,GPIO_PIN_0);//WARNING LED
+				  warning_tt = warning_ct;
+			  }
+
+
 			  if(Qstatus == osOK && Received.event == KEY){
 				  //Turn of warning LEDs and stop the count-down, turn on the green LED on the Relay
 				  currentstate = DISARMED;
 				  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_RESET); //setting the 5v rail green LED high
                   HAL_GPIO_WritePin(GPIOC,GPIO_PIN_0,GPIO_PIN_RESET); //setting the warning LED low
 				  //OLED Data
-
+                  OD.countdown = 0;
+				  OD.state = DISARMED;
+				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  } else if((osKernelGetTickCount() - WTIME_START) >= W_TIME_MS){
 				  //Times up
 				  currentstate = ALARM;
 				  HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_RESET); //setting the Buzzer HIGH, it active low
                   HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_SET);// setting the alarm LED high
 				  //OLED Data
-
-
-
-
+				  OD.countdown = 0;
+				  OD.state = ALARM;
+				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  }
 			  break;
 
@@ -522,9 +532,33 @@ void FSM_Task(void *argument)
 
 		  case ALARM:
 
-			  if(Received.event == KEY){
+
+			  //toggling LED logic
+
+			  //Alarm current ticks
+			  uint32_t alarm_ct = osKernelGetTickCount();
+
+
+			  if((alarm_ct - alarm_tt) >= ALARM_TOGGLE){
+				  HAL_GPIO_TogglePin(GPIOA,GPIO_PIN_9);//ALARM LED
+				  HAL_GPIO_TogglePin(GPIOB,GPIO_PIN_0);//BUZZER input pin
+
+
+				  alarm_tt = alarm_ct;
+			  }
+
+
+
+			  if(Qstatus == osOk && Received.event == KEY){
 				  currentstate == DISARMED;
 				  //Turn off ALARM LEDs and buzzer
+				  HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_SET); //setting the Buzzer LOW
+                  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_RESET);// setting the alarm LED LOW
+				  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_RESET); //setting the 5v rail green LED high
+				  //OLED Data
+				  OD.countdown = 0;
+				  OD.state = DISARMED;
+				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  }
 			  break;
 
@@ -532,34 +566,25 @@ void FSM_Task(void *argument)
 
 		  case DISARMED:
 
+
+			  if(Qstatus == osOK && Received.event == KEY){
+				  currentstate = ARMED;
+				  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_SET); //setting the 5v rail green LED low
+
+				  //OLED Data
+				  OD.countdown = 0;
+				  OD.state = ARMED;
+				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
+			  }
 			  break;
 
 		  default:
 			  currentstate = ARMED;
-
+			  OD.countdown = 0;
+			  OD.state = DISARMED;
+			  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  break;
-
-
-
-
-
-
-
-
-
 		  }
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 	  osDelay(1);
