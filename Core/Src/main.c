@@ -368,7 +368,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(CAR_DOOR_GPIO_Port, CAR_DOOR_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(BUZZER_INPUT_GPIO_Port, BUZZER_INPUT_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(BUZZER_INPUT_GPIO_Port, BUZZER_INPUT_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(ALARM_LED_INPUT_GPIO_Port, ALARM_LED_INPUT_Pin, GPIO_PIN_RESET);
@@ -409,7 +409,7 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pin : BUZZER_INPUT_Pin */
   GPIO_InitStruct.Pin = BUZZER_INPUT_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(BUZZER_INPUT_GPIO_Port, &GPIO_InitStruct);
