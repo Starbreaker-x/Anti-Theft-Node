@@ -24,6 +24,8 @@
 /* USER CODE BEGIN Includes */
 #include "ssd1306.h"
 #include "ssd1306_fonts.h"
+#include <stdio.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -109,13 +111,6 @@ const osThreadAttr_t OLEDTask_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityBelowNormal,
 };
-/* Definitions for AlarmTask */
-osThreadId_t AlarmTaskHandle;
-const osThreadAttr_t AlarmTask_attributes = {
-  .name = "AlarmTask",
-  .stack_size = 128 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
-};
 /* Definitions for xOLEDQueue */
 osMessageQueueId_t xOLEDQueueHandle;
 const osMessageQueueAttr_t xOLEDQueue_attributes = {
@@ -143,7 +138,6 @@ static void MX_I2C1_Init(void);
 void FSM_Task(void *argument);
 void Input_Task(void *argument);
 void OLED_Task(void *argument);
-void Alarm_Task(void *argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -187,13 +181,13 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
 
-
-  //OLED Test
-    ssd1306_Init();
-    ssd1306_Fill(Black);
-    ssd1306_SetCursor(10,20);
-    ssd1306_WriteString("LOCKED IN", Font_11x18, White);
-    ssd1306_UpdateScreen();
+//
+//  //OLED Test
+//    ssd1306_Init();
+//    ssd1306_Fill(Black);
+//    ssd1306_SetCursor(10,20);
+//    ssd1306_WriteString("LOCKED IN", Font_11x18, White);
+//    ssd1306_UpdateScreen();
 
 
 
@@ -234,9 +228,6 @@ int main(void)
 
   /* creation of OLEDTask */
   OLEDTaskHandle = osThreadNew(OLED_Task, NULL, &OLEDTask_attributes);
-
-  /* creation of AlarmTask */
-  AlarmTaskHandle = osThreadNew(Alarm_Task, NULL, &AlarmTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -714,30 +705,117 @@ void Input_Task(void *argument)
 void OLED_Task(void *argument)
 {
   /* USER CODE BEGIN OLED_Task */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END OLED_Task */
-}
 
-/* USER CODE BEGIN Header_Alarm_Task */
-/**
-* @brief Function implementing the AlarmTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_Alarm_Task */
-void Alarm_Task(void *argument)
-{
-  /* USER CODE BEGIN Alarm_Task */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END Alarm_Task */
+	//Received OLED data: Display Data(DD)
+	OLED_Data DD;
+
+
+
+	//Starting message
+	ssd1306_Init();
+	ssd1306_Fill(Black);
+	ssd1306_SetCursor(0,0);
+	ssd1306_WriteString("LOADING...", Font_7x10, White);
+	ssd1306_UpdateScreen();
+
+
+	while(1){
+
+    if(osMessageQueueGet(xOLEDQueueHandle, &DD , NULL , osWaitForever) == osOk){
+
+
+
+    	//Set whole screen to black
+    	ssd1306_Fill(Black);
+
+    	// Header
+    	ssd1306_SetCursor(0,0);
+    	ssd1306_WriteString("SYSTEM STATUS", Font_7x10, White);
+
+
+    	//Current state
+    	ssd1306_SetCursor(0,18);
+
+
+    	switch(DD.state){
+
+
+    	case WARNING:
+    		ssd1306_WriteString("WARNING", Font_11x18, White);
+        break;
+
+    	case ARMED:
+    		ssd1306_WriteString("ARMED", Font_11x18, White);
+		break;
+
+    	case DISARMED:
+    		ssd1306_WriteString("DISARMED", Font_11x18, White);
+		break;
+
+    	case ALARM:
+    		ssd1306_WriteString("ALARM", Font_11x18, White);
+		break;
+
+
+    	default:
+    		/*In the case of an unexpected value display ERROR, we already defined
+    		 * that a default state would be ARMED in the FSM task so this shouldn't happen
+    		*/
+    		ssd1306_WriteString("ERROR", Font_11x18, White);
+    	break;
+    	}
+
+        //Count-down if we have one
+    	if(DD.countdown > 0){
+    	 char message[20];//that should be enough space, I think...
+    	 sprintf(message,sizeof(message),"U HAVE %2ds :)",itoa(DD.countdown));
+    	 ssd1306_SetCursor(0,32);
+ 		 ssd1306_WriteString(message,Font_7x10, White);
+    	}else{
+
+       	 ssd1306_SetCursor(0,32);
+
+       	switch(DD.state){
+
+
+       	    	case WARNING:
+       	    		ssd1306_WriteString("KEY?", Font_7x10, White);
+       	        break;
+
+       	    	case ARMED:
+       	    		ssd1306_WriteString("LOCKED IN", Font_7x10, White);
+       			break;
+
+       	    	case DISARMED:
+       	    		ssd1306_WriteString("DRIVE SAFELY", Font_7x10, White);
+       			break;
+
+       	    	case ALARM:
+       	    		ssd1306_WriteString("CAUGHT IN 4K", Font_7x10, White);
+       			break;
+
+
+       	    	default:
+       	    		/*In the case of an unexpected value display ERROR, we already defined
+       	    		 * that a default state would be ARMED in the FSM task so this shouldn't happen
+       	    		*/
+       	    		ssd1306_WriteString("HOW?", Font_7x10, White);
+       	    	break;
+
+    	}
+
+    }
+
+        ssd1306_UpdateScreen();
+
+	}
+
+
+
+
+
+
+  /* USER CODE END OLED_Task */
 }
 
 /**
