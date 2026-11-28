@@ -26,6 +26,7 @@
 #include "ssd1306_fonts.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdbool.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,7 +47,6 @@ typedef enum{
 	KEY,   // Key touch sensor input
 	DOOR,  // Door touch sensor input
 	MOTION, // PIR Motion sensor input
-	TIMER_EXPIRED //Warning state timer ended, going to ALARM state
 }Event;
 
 
@@ -59,7 +59,9 @@ typedef struct{
 typedef struct{
 	State state;
 	uint8_t countdown; // Count down time for the Warning state
+	uint8_t Motion;
 }OLED_Data;
+
 
 
 
@@ -181,13 +183,13 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
 
-//
-//  //OLED Test
-//    ssd1306_Init();
-//    ssd1306_Fill(Black);
-//    ssd1306_SetCursor(10,20);
-//    ssd1306_WriteString("LOCKED IN", Font_11x18, White);
-//    ssd1306_UpdateScreen();
+
+  //OLED Test
+    ssd1306_Init();
+    ssd1306_Fill(Black);
+    ssd1306_SetCursor(10,20);
+    ssd1306_WriteString("LOCKED IN", Font_11x18, White);
+    ssd1306_UpdateScreen();
 
 
 
@@ -457,7 +459,7 @@ void FSM_Task(void *argument)
 
 
 		  //FSM logic
-		  switch(currentState){
+		  switch(currentstate){
 
 
 		  case ARMED:
@@ -476,9 +478,26 @@ void FSM_Task(void *argument)
     				  //OLED Data
                       OD.countdown = 10;
                       OD.state = WARNING;
+    				  OD.Motion = 0;
                       osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 				  }
 			  }
+
+			  //Motion detected
+
+
+			  			  if(Qstatus == osOK && Received.event == MOTION){
+			  				  //OLED Data
+			  				  OD.countdown = 7;
+			  				  OD.state = ARMED;
+			  				  OD.Motion = 1;
+			  				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
+			  			  }
+
+
+
+
+
 			  break;
 
 
@@ -506,17 +525,37 @@ void FSM_Task(void *argument)
 				  //OLED Data
                   OD.countdown = 0;
 				  OD.state = DISARMED;
+				  OD.Motion = 0;
 				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  } else if((osKernelGetTickCount() - WTIME_START) >= W_TIME_MS){
 				  //Times up
 				  currentstate = ALARM;
 				  HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_RESET); //setting the Buzzer HIGH, it active low
                   HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_SET);// setting the alarm LED high
+                  HAL_GPIO_WritePin(GPIOC,GPIO_PIN_0,GPIO_PIN_RESET); //setting the Warning LED low
 				  //OLED Data
 				  OD.countdown = 0;
 				  OD.state = ALARM;
+				  OD.Motion = 0;
 				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  }
+
+
+
+			  //Motion detected
+
+
+			  if(Qstatus == osOK && Received.event == MOTION){
+				  //OLED Data
+				  OD.countdown = 7;
+				  OD.state = WARNING;
+				  OD.Motion = 1;
+				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
+			  }
+
+
+
+
 			  break;
 
 
@@ -540,8 +579,8 @@ void FSM_Task(void *argument)
 
 
 
-			  if(Qstatus == osOk && Received.event == KEY){
-				  currentstate == DISARMED;
+			  if(Qstatus == osOK && Received.event == KEY){
+				  currentstate = DISARMED;
 				  //Turn off ALARM LEDs and buzzer
 				  HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_SET); //setting the Buzzer LOW
                   HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_RESET);// setting the alarm LED LOW
@@ -549,8 +588,26 @@ void FSM_Task(void *argument)
 				  //OLED Data
 				  OD.countdown = 0;
 				  OD.state = DISARMED;
+				  OD.Motion = 0;
 				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  }
+
+			  //Motion detected
+
+
+				  if(Qstatus == osOK && Received.event == MOTION){
+					  //OLED Data
+					  OD.countdown = 7;
+					  OD.state = ALARM;
+					  OD.Motion = 1;
+					  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
+				  }
+
+
+
+
+
+
 			  break;
 
 
@@ -565,14 +622,30 @@ void FSM_Task(void *argument)
 				  //OLED Data
 				  OD.countdown = 0;
 				  OD.state = ARMED;
+				  OD.Motion = 0;
 				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  }
+
+			  //Motion detected
+
+
+			  if(Qstatus == osOK && Received.event == MOTION){
+				  //OLED Data
+				  OD.countdown = 7;
+				  OD.state = DISARMED;
+				  OD.Motion = 1;
+				  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
+			  }
+
+
+
 			  break;
 
 		  default:
 			  currentstate = ARMED;
 			  OD.countdown = 0;
-			  OD.state = DISARMED;
+			  OD.state = ARMED;
+			  OD.Motion = 0;
 			  osMessageQueuePut(xOLEDQueueHandle,&OD,0,0);
 			  break;
 		  }
@@ -614,6 +687,8 @@ void Input_Task(void *argument)
 
 	    //Event Data struct
 		Event_Data Data;
+
+
 
 
 
@@ -673,8 +748,8 @@ void Input_Task(void *argument)
 	  		  osDelay(20); //20ms wait
 
 	  		  if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-	  			  Data.event = MOTION;
-	  			  osMessageQueuePut(xFSMQueueHandle, &Data, 0, 0);
+	  			   Data.event = MOTION;
+		  		   osMessageQueuePut(xFSMQueueHandle, &Data, 0, 0);
 	  			  PIRprev = GPIO_PIN_SET;
 	  		  }
 
@@ -706,8 +781,7 @@ void OLED_Task(void *argument)
 {
   /* USER CODE BEGIN OLED_Task */
 
-	//Received OLED data: Display Data(DD)
-	OLED_Data DD;
+
 
 
 
@@ -720,8 +794,13 @@ void OLED_Task(void *argument)
 
 
 	while(1){
+		//Received OLED data: Display Data(DD)
+		OLED_Data DD;
 
-    if(osMessageQueueGet(xOLEDQueueHandle, &DD , NULL , osWaitForever) == osOk){
+
+
+
+    if(osMessageQueueGet(xOLEDQueueHandle, &DD , NULL , osWaitForever) == osOK){
 
 
 
@@ -741,19 +820,19 @@ void OLED_Task(void *argument)
 
 
     	case WARNING:
-    		ssd1306_WriteString("WARNING", Font_11x18, White);
+    		ssd1306_WriteString("WARNING", Font_7x10, White);
         break;
 
     	case ARMED:
-    		ssd1306_WriteString("ARMED", Font_11x18, White);
+    		ssd1306_WriteString("ARMED", Font_7x10, White);
 		break;
 
     	case DISARMED:
-    		ssd1306_WriteString("DISARMED", Font_11x18, White);
+    		ssd1306_WriteString("DISARMED", Font_7x10, White);
 		break;
 
     	case ALARM:
-    		ssd1306_WriteString("ALARM", Font_11x18, White);
+    		ssd1306_WriteString("ALARM", Font_7x10, White);
 		break;
 
 
@@ -761,26 +840,39 @@ void OLED_Task(void *argument)
     		/*In the case of an unexpected value display ERROR, we already defined
     		 * that a default state would be ARMED in the FSM task so this shouldn't happen
     		*/
-    		ssd1306_WriteString("ERROR", Font_11x18, White);
+    		ssd1306_WriteString("ERROR", Font_7x10, White);
     	break;
     	}
 
         //Count-down if we have one
     	if(DD.countdown > 0){
-    	 char message[20];//that should be enough space, I think...
-    	 sprintf(message,sizeof(message),"U HAVE %2ds :)",itoa(DD.countdown));
-    	 ssd1306_SetCursor(0,32);
- 		 ssd1306_WriteString(message,Font_7x10, White);
-    	}else{
 
-       	 ssd1306_SetCursor(0,32);
+
+    		if(DD.countdown == 10){
+    			 char message[20];//that should be enough space, I think...
+				 sprintf(message,"KEY? U HAVE %2ds :)",DD.countdown);
+				 ssd1306_SetCursor(0,33);
+				 ssd1306_WriteString(message,Font_7x10, White);
+    		}
+
+
+    		if(DD.countdown == 7){
+    			 ssd1306_SetCursor(0,33);
+    			 ssd1306_WriteString("Intruder Alert",Font_7x10, White);
+    		}
+
+
+    	}
+
+    	if(DD.countdown == 0){
+
+       	 ssd1306_SetCursor(0,33);
 
        	switch(DD.state){
 
 
-       	    	case WARNING:
-       	    		ssd1306_WriteString("KEY?", Font_7x10, White);
-       	        break;
+
+
 
        	    	case ARMED:
        	    		ssd1306_WriteString("LOCKED IN", Font_7x10, White);
@@ -799,6 +891,8 @@ void OLED_Task(void *argument)
        	    		/*In the case of an unexpected value display ERROR, we already defined
        	    		 * that a default state would be ARMED in the FSM task so this shouldn't happen
        	    		*/
+
+
        	    		ssd1306_WriteString("HOW?", Font_7x10, White);
        	    	break;
 
@@ -806,12 +900,24 @@ void OLED_Task(void *argument)
 
     }
 
+      	 ssd1306_SetCursor(0,48);
+
+    	if(DD.countdown == 0 || DD.countdown == 10){
+        	ssd1306_WriteString("Coast is clear :)", Font_7x10, White);
+    	}
+
+    	if(DD.countdown == 7){
+        	ssd1306_WriteString("Motion Detected", Font_7x10, White);
+
+    	}
+
+
         ssd1306_UpdateScreen();
 
 	}
 
 
-
+	}
 
 
 
