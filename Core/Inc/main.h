@@ -59,6 +59,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define WARNING_LED_INPUT_Pin GPIO_PIN_0
+#define WARNING_LED_INPUT_GPIO_Port GPIOC
 #define MOTION_OUTPUT_Pin GPIO_PIN_1
 #define MOTION_OUTPUT_GPIO_Port GPIOC
 #define TOUCH_OUTPUT_Pin GPIO_PIN_0
@@ -73,6 +75,8 @@ void Error_Handler(void);
 #define CAR_DOOR_GPIO_Port GPIOA
 #define BUZZER_INPUT_Pin GPIO_PIN_0
 #define BUZZER_INPUT_GPIO_Port GPIOB
+#define ALARM_LED_INPUT_Pin GPIO_PIN_9
+#define ALARM_LED_INPUT_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14

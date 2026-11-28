@@ -29,6 +29,39 @@
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
 
+
+// FSM states: Moore Machine
+
+typedef enum{
+	ARMED, // Door Locked: Default state
+	WARNING, // Door Touch sensor sent a high signal, waiting on Key touch sensor
+	DISARMED, // Door unlocked
+	ALARM // Intruder detected, sound alarm
+}State;
+
+
+typedef enum{
+	KEY,   // Key touch sensor input
+	DOOR,  // Door touch sensor input
+	MOTION, // PIR Motion sensor input
+	TIMER_EXPIRED //Warning state timer ended, going to ALARM state
+}Event;
+
+
+// Queue data for FSM
+typedef struct{
+	Event event;
+}Event_Data;
+
+//Queue data for the OLED
+typedef struct{
+	State state;
+	uint8_t countdown; // Count down time for the Warning state
+}OLED_Data;
+
+
+
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -40,20 +73,66 @@
 
 /* USER CODE BEGIN PM */
 
+//Warning state timer
+#define W_TIME_MS 10000
+
+//Alarm state buzzer and LED blinking period in MS
+#define ALARM_TOGGLE 250
+
+//Warning state LED blinking period in MS
+#define WARNING_TOGGLE 200
+
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
 
 I2C_HandleTypeDef hi2c1;
 
-/* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
+/* Definitions for FSMTask */
+osThreadId_t FSMTaskHandle;
+const osThreadAttr_t FSMTask_attributes = {
+  .name = "FSMTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for InputTask */
+osThreadId_t InputTaskHandle;
+const osThreadAttr_t InputTask_attributes = {
+  .name = "InputTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for OLEDTask */
+osThreadId_t OLEDTaskHandle;
+const osThreadAttr_t OLEDTask_attributes = {
+  .name = "OLEDTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityBelowNormal,
+};
+/* Definitions for AlarmTask */
+osThreadId_t AlarmTaskHandle;
+const osThreadAttr_t AlarmTask_attributes = {
+  .name = "AlarmTask",
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
+/* Definitions for xOLEDQueue */
+osMessageQueueId_t xOLEDQueueHandle;
+const osMessageQueueAttr_t xOLEDQueue_attributes = {
+  .name = "xOLEDQueue"
+};
+/* Definitions for xFSMQueue */
+osMessageQueueId_t xFSMQueueHandle;
+const osMessageQueueAttr_t xFSMQueue_attributes = {
+  .name = "xFSMQueue"
+};
 /* USER CODE BEGIN PV */
+
+//Alarm toggle tick
+uint32_t alarm_tt = 0;
+
+//Warning toggle tick
+uint32_t warning_tt = 0;
 
 /* USER CODE END PV */
 
@@ -61,7 +140,10 @@ const osThreadAttr_t defaultTask_attributes = {
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
-void StartDefaultTask(void *argument);
+void FSM_Task(void *argument);
+void Input_Task(void *argument);
+void OLED_Task(void *argument);
+void Alarm_Task(void *argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -132,13 +214,29 @@ int main(void)
   /* start timers, add new ones, ... */
   /* USER CODE END RTOS_TIMERS */
 
+  /* Create the queue(s) */
+  /* creation of xOLEDQueue */
+  xOLEDQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &xOLEDQueue_attributes);
+
+  /* creation of xFSMQueue */
+  xFSMQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &xFSMQueue_attributes);
+
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
-  /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+  /* creation of FSMTask */
+  FSMTaskHandle = osThreadNew(FSM_Task, NULL, &FSMTask_attributes);
+
+  /* creation of InputTask */
+  InputTaskHandle = osThreadNew(Input_Task, NULL, &InputTask_attributes);
+
+  /* creation of OLEDTask */
+  OLEDTaskHandle = osThreadNew(OLED_Task, NULL, &OLEDTask_attributes);
+
+  /* creation of AlarmTask */
+  AlarmTaskHandle = osThreadNew(Alarm_Task, NULL, &AlarmTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -271,10 +369,23 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(WARNING_LED_INPUT_GPIO_Port, WARNING_LED_INPUT_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(CAR_DOOR_GPIO_Port, CAR_DOOR_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(BUZZER_INPUT_GPIO_Port, BUZZER_INPUT_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(ALARM_LED_INPUT_GPIO_Port, ALARM_LED_INPUT_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin : WARNING_LED_INPUT_Pin */
+  GPIO_InitStruct.Pin = WARNING_LED_INPUT_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(WARNING_LED_INPUT_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : MOTION_OUTPUT_Pin */
   GPIO_InitStruct.Pin = MOTION_OUTPUT_Pin;
@@ -310,6 +421,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(BUZZER_INPUT_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : ALARM_LED_INPUT_Pin */
+  GPIO_InitStruct.Pin = ALARM_LED_INPUT_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(ALARM_LED_INPUT_GPIO_Port, &GPIO_InitStruct);
+
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
@@ -319,22 +437,282 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE END 4 */
 
-/* USER CODE BEGIN Header_StartDefaultTask */
+/* USER CODE BEGIN Header_FSM_Task */
 /**
-  * @brief  Function implementing the defaultTask thread.
+  * @brief  Function implementing the FSMTask thread.
   * @param  argument: Not used
   * @retval None
   */
-/* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void *argument)
+/* USER CODE END Header_FSM_Task */
+void FSM_Task(void *argument)
 {
   /* USER CODE BEGIN 5 */
+
+	//current state of FSM
+	State currentstate = ARMED;
+
+	//Event data received from input task
+	Event_Data Received;
+
+	//timeout is 50ms
+	osStatus_t Qstatus = osMessageQueueGet(xFSMQueueHandle, &Received, NULL, 50);
+
+	uint32_t WTIME_START = 0;
+
+  while(1){
+
+	  // Checking if we've received anything form the input task, in 50ms intervals
+	  //timeout is 50ms
+	  	osStatus_t Qstatus = osMessageQueueGet(xFSMQueueHandle, &Received, NULL, 50);
+
+
+
+		  //FSM logic
+		  switch(currentState){
+
+
+		  case ARMED:
+
+//
+
+
+			  if(Qstatus == osOK){
+				  if(Received.event == DOOR){
+					  currentstate = WARNING; // Start the timer, turn on warning LEDs , probably yellow saving red for alarm
+                      WTIME_START = osKernelGetTickCount(); // starts the count for the warning timer
+
+    				  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_SET); //setting the 5v rail green LED low, its active low
+    				  HAL_GPIO_WritePin(GPIOC,GPIO_PIN_0,GPIO_PIN_SET);// setting the warning LED high
+
+    				  //OLED Data
+
+
+
+
+
+				  }
+			  }
+			  break;
+
+
+
+		  case WARNING:
+
+			  if(Qstatus == osOK && Received.event == KEY){
+				  //Turn of warning LEDs and stop the count-down, turn on the green LED on the Relay
+				  currentstate = DISARMED;
+				  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_RESET); //setting the 5v rail green LED high
+                  HAL_GPIO_WritePin(GPIOC,GPIO_PIN_0,GPIO_PIN_RESET); //setting the warning LED low
+				  //OLED Data
+
+			  } else if((osKernelGetTickCount() - WTIME_START) >= W_TIME_MS){
+				  //Times up
+				  currentstate = ALARM;
+				  HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_RESET); //setting the Buzzer HIGH, it active low
+                  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_SET);// setting the alarm LED high
+				  //OLED Data
+
+
+
+
+			  }
+			  break;
+
+
+
+		  case ALARM:
+
+			  if(Received.event == KEY){
+				  currentstate == DISARMED;
+				  //Turn off ALARM LEDs and buzzer
+			  }
+			  break;
+
+
+
+		  case DISARMED:
+
+			  break;
+
+		  default:
+			  currentstate = ARMED;
+
+			  break;
+
+
+
+
+
+
+
+
+
+		  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+	  osDelay(1);
+  }
+
+
+
+  /* USER CODE END 5 */
+}
+
+/* USER CODE BEGIN Header_Input_Task */
+/**
+* @brief Function implementing the InputTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Input_Task */
+void Input_Task(void *argument)
+{
+  /* USER CODE BEGIN Input_Task */
+
+	//just like HW2 lol
+	GPIO_PinState KEYprev = GPIO_PIN_RESET;
+	GPIO_PinState DOORprev = GPIO_PIN_RESET;
+    GPIO_PinState PIRprev = GPIO_PIN_RESET;
+
+
+
+  while(1){
+
+	  // Key touch sensor pin : PA1
+	  // Door touch sensor pin: PA0
+      // PIR motion sensor pin : PC1
+
+	  //Pin Debouncing time!
+
+	    //Event Data struct
+		Event_Data Data;
+
+
+
+
+
+	  //Door sensor current input
+      GPIO_PinState DOORcur = HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_0);
+
+
+      // Rising edge of DOOR touch sensor
+	  if(DOORcur == GPIO_PIN_SET && DOORprev == GPIO_PIN_RESET){
+
+		  osDelay(20); //20ms wait
+
+		  if(HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_0) == GPIO_PIN_SET){
+			  Data.event = DOOR;
+			  osMessageQueuePut(xFSMQueueHandle, &Data, 0, 0);
+			  DOORprev = GPIO_PIN_SET;
+		  }
+
+
+	  }else if (DOORcur == GPIO_PIN_RESET){
+		  DOORprev = GPIO_PIN_RESET;
+	  }
+
+
+
+	  // KEY touch sensor current input
+	  GPIO_PinState KEYcur = HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_1);
+
+	 // Rising edge of KEY touch sensor
+
+
+	  if(KEYcur == GPIO_PIN_SET && KEYprev == GPIO_PIN_RESET){
+
+	  		  osDelay(20); //20ms wait
+
+	  		  if(HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_1) == GPIO_PIN_SET){
+	  			  Data.event = KEY;
+	  			  osMessageQueuePut(xFSMQueueHandle, &Data, 0, 0);
+	  			  KEYprev = GPIO_PIN_SET;
+	  		  }
+
+
+	  	  }else if (KEYcur == GPIO_PIN_RESET){
+	  		  KEYprev = GPIO_PIN_RESET;
+	  	  }
+
+
+	  // PIR Motion sensor current input
+	  GPIO_PinState PIRcur = HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1);
+
+
+
+	  if(PIRcur == GPIO_PIN_SET && PIRprev == GPIO_PIN_RESET){
+
+	  		  osDelay(20); //20ms wait
+
+	  		  if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
+	  			  Data.event = MOTION;
+	  			  osMessageQueuePut(xFSMQueueHandle, &Data, 0, 0);
+	  			  PIRprev = GPIO_PIN_SET;
+	  		  }
+
+
+	  	  }else if (PIRcur == GPIO_PIN_RESET){
+	  		  PIRprev = GPIO_PIN_RESET;
+	  	  }
+
+
+	  osDelay(1);
+  }
+
+
+
+
+
+
+  /* USER CODE END Input_Task */
+}
+
+/* USER CODE BEGIN Header_OLED_Task */
+/**
+* @brief Function implementing the OLEDTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_OLED_Task */
+void OLED_Task(void *argument)
+{
+  /* USER CODE BEGIN OLED_Task */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END 5 */
+  /* USER CODE END OLED_Task */
+}
+
+/* USER CODE BEGIN Header_Alarm_Task */
+/**
+* @brief Function implementing the AlarmTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Alarm_Task */
+void Alarm_Task(void *argument)
+{
+  /* USER CODE BEGIN Alarm_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END Alarm_Task */
 }
 
 /**
