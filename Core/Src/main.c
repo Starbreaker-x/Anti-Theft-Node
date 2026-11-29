@@ -858,7 +858,52 @@ void OLED_Task(void *argument)
 
     		if(DD.countdown == 7){
     			 ssd1306_SetCursor(0,33);
-    			 ssd1306_WriteString("Intruder Alert",Font_7x10, White);
+//    			 ssd1306_WriteString("Intruder Alert",Font_7x10, White);
+
+
+
+    			switch(DD.state){
+
+
+    			    	case WARNING:
+    			    		ssd1306_WriteString("COOKED?", Font_7x10, White);
+    			        break;
+
+    			    	case ARMED:
+    			    		ssd1306_WriteString("WHO ARE YOU? :/", Font_7x10, White);
+    					break;
+
+    			    	case DISARMED:
+    			    		ssd1306_WriteString("ENTER", Font_7x10, White);
+    					break;
+
+    			    	case ALARM:
+    			    		ssd1306_WriteString("IT'S OVER -_-", Font_7x10, White);
+    					break;
+
+
+
+    			    	}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     		}
 
 
@@ -902,8 +947,8 @@ void OLED_Task(void *argument)
 
       	 ssd1306_SetCursor(0,48);
 
-    	if(DD.countdown == 0 || DD.countdown == 10){
-        	ssd1306_WriteString("Coast is clear :)", Font_7x10, White);
+    	if( DD.countdown == 10){
+        	ssd1306_WriteString("Its a ghost:)", Font_7x10, White);
     	}
 
     	if(DD.countdown == 7){
