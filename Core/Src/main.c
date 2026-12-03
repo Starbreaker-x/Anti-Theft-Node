@@ -33,7 +33,7 @@
 /* USER CODE BEGIN PTD */
 
 
-// FSM states: Moore Machine
+// Security states. The FSM task owns the state and hardware outputs.
 
 typedef enum{
 	ARMED, // Door Locked: Default state
@@ -58,7 +58,7 @@ typedef struct{
 //Queue data for the OLED
 typedef struct{
 	State state;
-	uint8_t countdown; // Count down time for the Warning state
+	uint8_t countdown; // 10 = warning message, 7 = motion message, 0 = normal status
 	uint8_t Motion;
 }OLED_Data;
 
@@ -83,7 +83,7 @@ typedef struct{
 //Alarm state buzzer and LED blinking period in MS
 #define ALARM_TOGGLE 250
 
-//Warning state LED blinking period in MS
+// Intended warning blink interval; the FSM currently uses ALARM_TOGGLE.
 #define WARNING_TOGGLE 200
 
 /* USER CODE END PM */
@@ -211,9 +211,11 @@ int main(void)
   /* USER CODE END RTOS_TIMERS */
 
   /* Create the queue(s) */
+  /* TODO: Use sizeof(OLED_Data) here and update the CubeMX queue settings. */
   /* creation of xOLEDQueue */
   xOLEDQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &xOLEDQueue_attributes);
 
+  /* TODO: Use sizeof(Event_Data); uint16_t does not hold the full event struct. */
   /* creation of xFSMQueue */
   xFSMQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &xFSMQueue_attributes);
 
@@ -452,8 +454,7 @@ void FSM_Task(void *argument)
 
   while(1){
 
-	  // Checking if we've received anything form the input task, in 50ms intervals
-	  //timeout is 0ms because of the toggling led logic
+	  // Do not block here: the timer and blinking still need to run without events.
 	  	osStatus_t Qstatus = osMessageQueueGet(xFSMQueueHandle, &Received, NULL, 0);
         OLED_Data OD;
 
@@ -651,7 +652,7 @@ void FSM_Task(void *argument)
 		  }
 
 
-	  osDelay(1);
+	  osDelay(1); // Let lower-priority tasks run between checks.
   }
 
 
@@ -670,7 +671,7 @@ void Input_Task(void *argument)
 {
   /* USER CODE BEGIN Input_Task */
 
-	//just like HW2 lol
+	// Keep one event per touch. A new event needs a release and another rising edge.
 	GPIO_PinState KEYprev = GPIO_PIN_RESET;
 	GPIO_PinState DOORprev = GPIO_PIN_RESET;
     GPIO_PinState PIRprev = GPIO_PIN_RESET;
@@ -759,7 +760,7 @@ void Input_Task(void *argument)
 	  	  }
 
 
-	  osDelay(1);
+	  osDelay(1); // Let lower-priority tasks run between checks.
   }
 
 
@@ -800,6 +801,7 @@ void OLED_Task(void *argument)
 
 
 
+    // The screen keeps its contents, so sleep until there is something new to draw.
     if(osMessageQueueGet(xOLEDQueueHandle, &DD , NULL , osWaitForever) == osOK){
 
 
@@ -844,18 +846,19 @@ void OLED_Task(void *argument)
     	break;
     	}
 
-        //Count-down if we have one
+        // These values select messages; this is not a live countdown.
     	if(DD.countdown > 0){
 
 
     		if(DD.countdown == 10){
-    			 char message[20];//that should be enough space, I think...
+			 char message[20];
 				 sprintf(message,"KEY? U HAVE %2ds :)",DD.countdown);
 				 ssd1306_SetCursor(0,33);
 				 ssd1306_WriteString(message,Font_7x10, White);
     		}
 
 
+		// Motion uses this marker as a workaround for the received Motion field.
     		if(DD.countdown == 7){
     			 ssd1306_SetCursor(0,33);
 //    			 ssd1306_WriteString("Intruder Alert",Font_7x10, White);
